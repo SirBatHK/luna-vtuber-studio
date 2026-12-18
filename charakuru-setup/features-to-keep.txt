@@ -1,11 +1,10 @@
-Character Name: Luna (Cozy Athletic Streamer)
+Character Name: Luna (Reference Anime Avatar)
 
 Features to keep (paste into Charakuru Step 1: Source):
-- Long wavy chestnut-brown hair with soft lavender-pink ombré tips and face-framing side strands (keep hair tips swaying naturally with spring bones).
-- Matte-white and pastel-lavender cat-ear gaming headphones resting cleanly over the head.
-- Warm violet-amber gradient eyes with clean anime highlights; keep pupils cleanly separated for VRM eye-gaze tracking.
-- Cropped charcoal and pastel-lavender zip-up athleisure hoodie worn slightly off the right shoulder, with hood resting on the back and dangling hood drawstrings (spring bones).
-- Sleek fitted white ribbed athletic crop tank top underneath, showing toned healthy midriff.
-- High-waisted dark charcoal sporty shorts with pastel-lavender piping and a single dark thigh strap on the right leg.
-- Knee-high white athletic socks with two pastel-lavender stripes and chunky white-and-lavender sneakers.
-- Keep athletic healthy proportions, crisp cel-shaded MToon textures, and clean skin/clothing color boundaries.
+- Shoulder-length layered dark espresso-brown hair with wispy eyebrow-grazing bangs and softly flipped tips framing the face and neck (keep side hair and tips swaying naturally with spring bones).
+- Warm dark-brown expressive anime eyes with crisp upper eyelashes, gentle cheek blush, and a soft confident smile; keep pupils cleanly separated for VRM eye-gaze tracking.
+- Crisp fitted long-sleeve white collared button-up blouse with the top collar unbuttoned and clean cuffs.
+- High-waisted crimson-red and dark-charcoal tartan pleated mini skirt (set up skirt spring bones and thigh collision cleanly so pleats sway smoothly without clipping).
+- Sheer natural taupe-beige tights/pantyhose with smooth skin-through shading along the legs.
+- Classic glossy black pointed-toe pumps/heels.
+- Keep balanced healthy proportions, crisp anime cel-shaded MToon textures, and clean color separation between the white blouse and tartan skirt.

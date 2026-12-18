@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+import { Reference25DAvatar } from "./reference-avatar.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -13,6 +14,8 @@ export class VRMEngine {
 
     this.vrm = null;
     this.isVRM0 = false;
+    this.avatarMode = "reference"; // "reference" (2.5D rig of user's image) | "vrm" (3D VRM 1.0)
+    this.refAvatar = new Reference25DAvatar();
     this.clock = new THREE.Clock();
     this.elapsed = 0;
 
@@ -168,14 +171,71 @@ export class VRMEngine {
       this.camera.position.set(0, this.headY + 0.02, 0.88);
       this.controls.target.set(0, this.headY - 0.01, 0);
     } else if (preset === "full") {
-      this.camera.position.set(0, this.hipsY + 0.12, 3.25);
-      this.controls.target.set(0, this.hipsY + 0.02, 0);
+      this.camera.position.set(0, this.hipsY + 0.04, 3.85);
+      this.controls.target.set(0, this.hipsY - 0.08, 0);
     } else {
       // Bust framing
       this.camera.position.set(0, this.headY - 0.09, 1.55);
       this.controls.target.set(0, this.chestY + 0.14, 0);
     }
     this.controls.update();
+  }
+
+  async loadReferenceAvatar(imageUrl, label = "Reference Avatar") {
+    this.callbacks.onStatus?.("loading", `Loading ${label}...`);
+    if (!this.refAvatar.group.parent) {
+      this.scene.add(this.refAvatar.group);
+    }
+    await this.refAvatar.load(imageUrl);
+    this.setAvatarMode("reference");
+    this.callbacks.onStatus?.("ready", `${label} (2.5D Rig)`);
+    this.callbacks.onVRMLoaded?.({
+      name: label,
+      version: "2.5D Live Rig",
+      expressionCount: 16,
+      expressions: ["happy", "angry", "sad", "relaxed", "surprised", "blink", "blink_smile", "wink", "aa", "ih", "ou", "ee", "oh"],
+      isCharakuruFormat: false,
+      isReferenceAvatar: true,
+    });
+  }
+
+  setAvatarMode(mode) {
+    this.avatarMode = mode;
+    if (this.refAvatar) {
+      this.refAvatar.group.visible = mode === "reference";
+    }
+    if (this.vrm) {
+      this.vrm.scene.visible = mode === "vrm";
+    }
+    if (mode === "reference" && this.refAvatar?.ready) {
+      this.headY = this.refAvatar.headY;
+      this.chestY = this.refAvatar.chestY;
+      this.hipsY = this.refAvatar.hipsY;
+      this.setCameraPreset(this.currentCamPreset);
+    } else if (mode === "vrm" && this.vrm) {
+      this._measureVRMHeights(this.vrm);
+      this.setCameraPreset(this.currentCamPreset);
+    }
+  }
+
+  _measureVRMHeights(vrm) {
+    vrm.scene.updateMatrixWorld(true);
+    const headNode = vrm.humanoid?.getNormalizedBoneNode("head");
+    const chestNode = vrm.humanoid?.getNormalizedBoneNode("chest") || vrm.humanoid?.getNormalizedBoneNode("spine");
+    const hipsNode = vrm.humanoid?.getNormalizedBoneNode("hips");
+    const tmp = new THREE.Vector3();
+    if (headNode) {
+      headNode.getWorldPosition(tmp);
+      this.headY = tmp.y;
+    }
+    if (chestNode) {
+      chestNode.getWorldPosition(tmp);
+      this.chestY = tmp.y;
+    }
+    if (hipsNode) {
+      hipsNode.getWorldPosition(tmp);
+      this.hipsY = tmp.y;
+    }
   }
 
   async loadVRM(url, label = "VRM Model") {
@@ -219,29 +279,9 @@ export class VRMEngine {
             vrm.lookAt.target = this.lookAtObj;
           }
 
-          // Measure avatar bone heights for accurate camera framing
-          vrm.scene.updateMatrixWorld(true);
-          const headNode = vrm.humanoid?.getNormalizedBoneNode("head");
-          const chestNode = vrm.humanoid?.getNormalizedBoneNode("chest") || vrm.humanoid?.getNormalizedBoneNode("spine");
-          const hipsNode = vrm.humanoid?.getNormalizedBoneNode("hips");
-
-          const tmp = new THREE.Vector3();
-          if (headNode) {
-            headNode.getWorldPosition(tmp);
-            this.headY = tmp.y;
-          }
-          if (chestNode) {
-            chestNode.getWorldPosition(tmp);
-            this.chestY = tmp.y;
-          }
-          if (hipsNode) {
-            hipsNode.getWorldPosition(tmp);
-            this.hipsY = tmp.y;
-          }
-
-          // Place avatar into relaxed A-pose instead of T-pose
+          // Place avatar into relaxed A-pose instead of T-pose and switch to VRM mode
           this._resetRestPose();
-          this.setCameraPreset(this.currentCamPreset);
+          this.setAvatarMode("vrm");
 
           const exprNames = vrm.expressionManager
             ? vrm.expressionManager.expressions.map((e) => e.expressionName)
@@ -257,6 +297,7 @@ export class VRMEngine {
             expressionCount: exprNames.length,
             expressions: exprNames,
             isCharakuruFormat: hasCharakuruCustom,
+            isReferenceAvatar: false,
           });
           resolve(vrm);
         },
@@ -485,10 +526,6 @@ export class VRMEngine {
   }
 
   _updateAvatar(dt) {
-    if (!this.vrm) return;
-    const h = this.vrm.humanoid;
-    const em = this.vrm.expressionManager;
-
     const damp = 1.0 - Math.exp(-dt * lerp(18, 5, this.smoothFactor));
 
     // Gentle idle breathing + micro sway
@@ -516,6 +553,124 @@ export class VRMEngine {
     this.smoothSpineEuler.y = lerp(this.smoothSpineEuler.y, this.targetSpineEuler.y, damp);
     this.smoothSpineEuler.z = lerp(this.smoothSpineEuler.z, this.targetSpineEuler.z, damp);
 
+    for (const boneName of ["leftUpperArm", "leftLowerArm", "rightUpperArm", "rightLowerArm"]) {
+      this.armSmooth[boneName].x = lerp(this.armSmooth[boneName].x, this.armTargets[boneName].x, damp);
+      this.armSmooth[boneName].y = lerp(this.armSmooth[boneName].y, this.armTargets[boneName].y, damp);
+      this.armSmooth[boneName].z = lerp(this.armSmooth[boneName].z, this.armTargets[boneName].z, damp);
+    }
+
+    // LookAt eye gaze
+    this.smoothLookAt.lerp(this.targetLookAt, damp);
+    this.lookAtObj.position.copy(this.smoothLookAt);
+
+    // Compute unified facial expressions & lip-sync vowels
+    const expr = {
+      blinkLeft: 0,
+      blinkRight: 0,
+      blinkSmile: 0,
+      happy: 0,
+      angry: 0,
+      sad: 0,
+      relaxed: 0,
+      surprised: 0,
+      vowels: { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 },
+    };
+
+    const g = this.expressionGain;
+
+    if (this.isTrackingFace) {
+      const bs = this.smoothBlend;
+      const blinkL = clamp((bs.eyeBlinkLeft || 0) * 1.25, 0, 1);
+      const blinkR = clamp((bs.eyeBlinkRight || 0) * 1.25, 0, 1);
+      const smile = clamp(((bs.mouthSmileLeft || 0) + (bs.mouthSmileRight || 0)) * 0.55 * g, 0, 1);
+      const browDown = clamp(((bs.browDownLeft || 0) + (bs.browDownRight || 0)) * 0.6 * g, 0, 1);
+      const browUp = clamp((bs.browInnerUp || 0) * 0.85 * g, 0, 1);
+      const eyeWide = clamp(((bs.eyeWideLeft || 0) + (bs.eyeWideRight || 0)) * 0.55 * g, 0, 1);
+      const jawOpen = clamp((bs.jawOpen || 0) * 1.25 * g, 0, 1);
+      const funnel = clamp((bs.mouthFunnel || 0) * 1.15 * g, 0, 1);
+      const pucker = clamp((bs.mouthPucker || 0) * 1.15 * g, 0, 1);
+      const stretch = clamp(((bs.mouthStretchLeft || 0) + (bs.mouthStretchRight || 0)) * 0.7 * g, 0, 1);
+
+      expr.blinkLeft = this.mirrorTracking ? blinkR : blinkL;
+      expr.blinkRight = this.mirrorTracking ? blinkL : blinkR;
+
+      if (smile > 0.45 && expr.blinkLeft > 0.55 && expr.blinkRight > 0.55) {
+        expr.blinkSmile = Math.min(expr.blinkLeft, expr.blinkRight);
+      }
+      if (smile > 0.15) expr.happy = smile * 0.85;
+      if (browDown > 0.22) expr.angry = browDown * 0.85;
+      if (eyeWide > 0.35 && jawOpen > 0.25) {
+        expr.surprised = Math.min(eyeWide, jawOpen) * 0.9;
+      } else if (browUp > 0.38 && smile < 0.2) {
+        expr.sad = browUp * 0.7;
+      }
+
+      expr.vowels.aa = Math.max(jawOpen * (1 - pucker * 0.5), this.audioVowels.aa);
+      expr.vowels.ou = Math.max(pucker * 0.95, this.audioVowels.ou);
+      expr.vowels.oh = Math.max(funnel * 0.9, this.audioVowels.oh);
+      expr.vowels.ih = Math.max(stretch * 0.85, this.audioVowels.ih);
+      expr.vowels.ee = Math.max(smile * jawOpen * 0.8, this.audioVowels.ee);
+    } else {
+      if (this.manualEmotion === "wink") {
+        expr.blinkRight = 1.0;
+        expr.happy = 0.55;
+      } else if (this.manualEmotion === "blink_smile") {
+        expr.blinkSmile = 1.0;
+        expr.happy = 0.85;
+      } else if (this.manualEmotion !== "neutral" && this.manualEmotion in expr) {
+        expr[this.manualEmotion] = 0.9;
+      }
+
+      if (this.autoBlinkEnabled && this.manualEmotion !== "wink" && this.manualEmotion !== "blink_smile") {
+        if (this.elapsed >= this.nextBlinkAt) {
+          this.blinkPhase += dt * 9.5;
+          const b = Math.sin(Math.min(this.blinkPhase, Math.PI));
+          expr.blinkLeft = b;
+          expr.blinkRight = b;
+          if (this.blinkPhase >= Math.PI) {
+            this.blinkPhase = 0;
+            this.nextBlinkAt = this.elapsed + 2.4 + Math.random() * 3.4;
+          }
+        }
+      }
+
+      for (const v of ["aa", "ih", "ou", "ee", "oh"]) {
+        expr.vowels[v] = Math.max(this.manualVowels[v], this.audioVowels[v]);
+      }
+    }
+
+    // === MODE A: 2.5D Live2D-style Reference Avatar (user's IMG_5519.jpeg) ===
+    if (this.avatarMode === "reference" && this.refAvatar?.ready) {
+      const leftLift = clamp((this.armSmooth.leftUpperArm.z + 1.12) / 1.5, -0.3, 1.0);
+      const rightLift = clamp((1.12 - this.armSmooth.rightUpperArm.z) / 1.5, -0.3, 1.0);
+      this.refAvatar.update(dt, this.elapsed, {
+        headYaw: this.smoothHeadEuler.y,
+        headPitch: this.smoothHeadEuler.x,
+        headRoll: this.smoothHeadEuler.z,
+        bodyRoll: this.smoothSpineEuler.z,
+        bodyYaw: this.smoothSpineEuler.y,
+        leftArmLift: leftLift,
+        rightArmLift: rightLift,
+        blinkLeft: expr.blinkLeft,
+        blinkRight: expr.blinkRight,
+        blinkSmile: expr.blinkSmile,
+        happy: expr.happy,
+        angry: expr.angry,
+        sad: expr.sad,
+        relaxed: expr.relaxed,
+        surprised: expr.surprised,
+        vowels: expr.vowels,
+        lookX: clamp(this.smoothLookAt.x, -1, 1),
+        lookY: clamp(this.smoothLookAt.y - this.headY, -1, 1),
+      });
+      return;
+    }
+
+    // === MODE B: 3D VRM 1.0 Avatar ===
+    if (!this.vrm) return;
+    const h = this.vrm.humanoid;
+    const em = this.vrm.expressionManager;
+
     if (h) {
       const neck = h.getNormalizedBoneNode("neck");
       const head = h.getNormalizedBoneNode("head");
@@ -541,21 +696,11 @@ export class VRMEngine {
 
       for (const boneName of ["leftUpperArm", "leftLowerArm", "rightUpperArm", "rightLowerArm"]) {
         const node = h.getNormalizedBoneNode(boneName);
-        if (!node) continue;
-        this.armSmooth[boneName].x = lerp(this.armSmooth[boneName].x, this.armTargets[boneName].x, damp);
-        this.armSmooth[boneName].y = lerp(this.armSmooth[boneName].y, this.armTargets[boneName].y, damp);
-        this.armSmooth[boneName].z = lerp(this.armSmooth[boneName].z, this.armTargets[boneName].z, damp);
-        node.rotation.copy(this.armSmooth[boneName]);
+        if (node) node.rotation.copy(this.armSmooth[boneName]);
       }
     }
 
-    // LookAt eye gaze
-    this.smoothLookAt.lerp(this.targetLookAt, damp);
-    this.lookAtObj.position.copy(this.smoothLookAt);
-
-    // Expressions & Lip-Sync
     if (em) {
-      // Clear standard + Charakuru custom keys first to avoid double deformation
       const allKeys = [
         "happy", "angry", "sad", "relaxed", "surprised",
         "blink", "blinkLeft", "blinkRight",
@@ -564,84 +709,23 @@ export class VRMEngine {
       ];
       for (const k of allKeys) this._setExpr(k, 0);
 
-      const g = this.expressionGain;
-
-      if (this.isTrackingFace) {
-        const bs = this.smoothBlend;
-        const blinkL = clamp((bs.eyeBlinkLeft || 0) * 1.25, 0, 1);
-        const blinkR = clamp((bs.eyeBlinkRight || 0) * 1.25, 0, 1);
-        const smile = clamp(((bs.mouthSmileLeft || 0) + (bs.mouthSmileRight || 0)) * 0.55 * g, 0, 1);
-        const browDown = clamp(((bs.browDownLeft || 0) + (bs.browDownRight || 0)) * 0.6 * g, 0, 1);
-        const browUp = clamp((bs.browInnerUp || 0) * 0.85 * g, 0, 1);
-        const eyeWide = clamp(((bs.eyeWideLeft || 0) + (bs.eyeWideRight || 0)) * 0.55 * g, 0, 1);
-        const jawOpen = clamp((bs.jawOpen || 0) * 1.25 * g, 0, 1);
-        const funnel = clamp((bs.mouthFunnel || 0) * 1.15 * g, 0, 1);
-        const pucker = clamp((bs.mouthPucker || 0) * 1.15 * g, 0, 1);
-        const stretch = clamp(((bs.mouthStretchLeft || 0) + (bs.mouthStretchRight || 0)) * 0.7 * g, 0, 1);
-
-        // Mirror left/right eye blinks when mirrored
-        const leftEyeVal = this.mirrorTracking ? blinkR : blinkL;
-        const rightEyeVal = this.mirrorTracking ? blinkL : blinkR;
-
-        // Use Charakuru's custom blink_smile when both smiling and blinking!
-        if (smile > 0.45 && leftEyeVal > 0.55 && rightEyeVal > 0.55 && em.getExpression("blink_smile")) {
-          this._setExpr("blink_smile", Math.min(leftEyeVal, rightEyeVal));
-        } else {
-          this._setExpr("blinkLeft", leftEyeVal);
-          this._setExpr("blinkRight", rightEyeVal);
-        }
-
-        if (smile > 0.15) this._setExpr("happy", smile * 0.85);
-        if (browDown > 0.22) this._setExpr("angry", browDown * 0.85);
-        if (eyeWide > 0.35 && jawOpen > 0.25) {
-          this._setExpr("surprised", Math.min(eyeWide, jawOpen) * 0.9);
-        } else if (browUp > 0.38 && smile < 0.2) {
-          this._setExpr("sad", browUp * 0.7);
-        }
-
-        // Blend visual mouth tracking with audio-driven lip-sync
-        const vAA = Math.max(jawOpen * (1 - pucker * 0.5), this.audioVowels.aa);
-        const vOU = Math.max(pucker * 0.95, this.audioVowels.ou);
-        const vOH = Math.max(funnel * 0.9, this.audioVowels.oh);
-        const vIH = Math.max(stretch * 0.85, this.audioVowels.ih);
-        const vEE = Math.max(smile * jawOpen * 0.8, this.audioVowels.ee);
-
-        this._setExpr("aa", vAA);
-        this._setExpr("ou", vOU);
-        this._setExpr("oh", vOH);
-        this._setExpr("ih", vIH);
-        this._setExpr("ee", vEE);
+      if (expr.blinkSmile > 0.1 && em.getExpression("blink_smile")) {
+        this._setExpr("blink_smile", expr.blinkSmile);
+      } else if (Math.abs(expr.blinkLeft - expr.blinkRight) < 0.05 && expr.blinkLeft > 0.01 && !this.isTrackingFace) {
+        this._setExpr("blink", expr.blinkLeft);
       } else {
-        // Manual emotion + auto-blink + audio/manual vowels
-        if (this.manualEmotion === "wink") {
-          this._setExpr("blinkRight", 1.0);
-          this._setExpr("happy", 0.55);
-        } else if (this.manualEmotion === "blink_smile") {
-          if (em.getExpression("blink_smile")) {
-            this._setExpr("blink_smile", 1.0);
-          } else {
-            this._setExpr("blink", 1.0);
-            this._setExpr("happy", 0.8);
-          }
-        } else if (this.manualEmotion !== "neutral") {
-          this._setExpr(this.manualEmotion, 0.9);
-        }
+        this._setExpr("blinkLeft", expr.blinkLeft);
+        this._setExpr("blinkRight", expr.blinkRight);
+      }
 
-        if (this.autoBlinkEnabled && this.manualEmotion !== "wink" && this.manualEmotion !== "blink_smile") {
-          if (this.elapsed >= this.nextBlinkAt) {
-            this.blinkPhase += dt * 9.5;
-            const b = Math.sin(Math.min(this.blinkPhase, Math.PI));
-            this._setExpr("blink", b);
-            if (this.blinkPhase >= Math.PI) {
-              this.blinkPhase = 0;
-              this.nextBlinkAt = this.elapsed + 2.4 + Math.random() * 3.4;
-            }
-          }
-        }
+      this._setExpr("happy", expr.happy);
+      this._setExpr("angry", expr.angry);
+      this._setExpr("sad", expr.sad);
+      this._setExpr("relaxed", expr.relaxed);
+      this._setExpr("surprised", expr.surprised);
 
-        for (const v of ["aa", "ih", "ou", "ee", "oh"]) {
-          this._setExpr(v, Math.max(this.manualVowels[v], this.audioVowels[v]));
-        }
+      for (const v of ["aa", "ih", "ou", "ee", "oh"]) {
+        this._setExpr(v, expr.vowels[v]);
       }
     }
 

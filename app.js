@@ -64,10 +64,21 @@ class LunaStudioApp {
 
   _onVRMLoaded(info) {
     $("vrm-model-name").textContent = info.name;
-    const tag = info.isCharakuruFormat
+    const tag = info.isReferenceAvatar
+      ? "2.5D Live Rig · Blink, Eye Gaze, Lip-Sync & Hair/Skirt Sway"
+      : info.isCharakuruFormat
       ? `${info.version} · Charakuru Expressions (${info.expressionCount})`
       : `${info.version} · ${info.expressionCount} expressions detected`;
     $("vrm-model-meta").textContent = tag;
+    this._syncAvatarModeButtons(info.isReferenceAvatar ? "reference" : "vrm");
+  }
+
+  _syncAvatarModeButtons(mode) {
+    const btnRef = $("btn-mode-ref");
+    const btnVrm = $("btn-mode-vrm");
+    if (!btnRef || !btnVrm) return;
+    btnRef.className = mode === "reference" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm";
+    btnVrm.className = mode === "vrm" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm";
   }
 
   async _checkBackend() {
@@ -88,7 +99,22 @@ class LunaStudioApp {
 
   async _loadStarterVRM() {
     try {
-      await this.vrmEngine.loadVRM("./assets/models/starter_anime_girl.vrm", "Starter Anime Girl VRM 1.0");
+      await this.vrmEngine.loadReferenceAvatar("./assets/luna_avatar_cutout.png", "Luna Reference Avatar");
+    } catch (err) {
+      console.error("Reference avatar load error:", err);
+      await this._activate3DVRM();
+    }
+  }
+
+  async _activate3DVRM() {
+    if (this.vrmEngine.vrm) {
+      this.vrmEngine.setAvatarMode("vrm");
+      this._setVRMStatus("ready", `${this.vrmEngine.vrm.meta?.name || "3D VRM"} (VRM 1.0)`);
+      this._syncAvatarModeButtons("vrm");
+      return;
+    }
+    try {
+      await this.vrmEngine.loadVRM("./assets/models/starter_anime_girl.vrm", "Starter VRM 1.0");
     } catch (err) {
       console.error("Starter VRM load error:", err);
       this._setVRMStatus("idle", "Drop a .VRM file to start");
@@ -158,6 +184,13 @@ class LunaStudioApp {
     };
     $("vrm-file-input").addEventListener("change", (e) => handleVRMFile(e.target.files[0]));
     $("vrm-file-input-2").addEventListener("change", (e) => handleVRMFile(e.target.files[0]));
+
+    $("btn-mode-ref")?.addEventListener("click", () => {
+      this.vrmEngine.setAvatarMode("reference");
+      this._setVRMStatus("ready", "Luna Reference Avatar (2.5D Rig)");
+      this._syncAvatarModeButtons("reference");
+    });
+    $("btn-mode-vrm")?.addEventListener("click", () => this._activate3DVRM());
 
     // Global Stage Drag & Drop for .vrm OR iPhone .mov/.mp4
     const stageFrame = $("stage-frame");

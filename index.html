@@ -64,7 +64,7 @@
           <div class="stage-hud-top">
             <div class="status-chip" id="vrm-status-chip">
               <span class="status-dot loading" id="vrm-status-dot"></span>
-              <span id="vrm-status-text">Loading starter VRM 1.0...</span>
+              <span id="vrm-status-text">Loading Reference Avatar...</span>
             </div>
             <div class="status-chip" id="tracking-status-chip">
               <span class="status-dot idle" id="tracking-status-dot"></span>
@@ -322,14 +322,18 @@
           </div>
 
           <div class="character-card">
-            <img src="./assets/luna_source.jpg" alt="Luna Character Sheet" class="character-thumb" />
+            <img src="./assets/luna_source.jpg" alt="Reference Anime Character Sheet" class="character-thumb" />
             <div class="character-info">
-              <strong id="vrm-model-name">Starter VRM 1.0 (Seed-san)</strong>
-              <span class="small-note" id="vrm-model-meta">Standard VRM 1.0 · Ready for Charakuru .vrm</span>
-              <label class="btn btn-secondary btn-sm" for="vrm-file-input-2">
-                Swap Charakuru .VRM
-                <input id="vrm-file-input-2" type="file" accept=".vrm" hidden />
-              </label>
+              <strong id="vrm-model-name">Reference Avatar (2.5D Rig)</strong>
+              <span class="small-note" id="vrm-model-meta">2.5D Live Rig · Blink, Gaze, Lip-Sync & Sway</span>
+              <div class="sample-player">
+                <button id="btn-mode-ref" class="btn btn-primary btn-sm" type="button">Reference 2.5D</button>
+                <button id="btn-mode-vrm" class="btn btn-secondary btn-sm" type="button">3D VRM 1.0</button>
+                <label class="btn btn-secondary btn-sm" for="vrm-file-input-2">
+                  Load .VRM
+                  <input id="vrm-file-input-2" type="file" accept=".vrm" hidden />
+                </label>
+              </div>
             </div>
           </div>
 

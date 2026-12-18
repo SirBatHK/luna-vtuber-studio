@@ -203,6 +203,7 @@ FRONTEND_FILES = {
     "styles.css": "text/css; charset=utf-8",
     "app.js": "application/javascript; charset=utf-8",
     "vrm-engine.js": "application/javascript; charset=utf-8",
+    "reference-avatar.js": "application/javascript; charset=utf-8",
     "tracking-engine.js": "application/javascript; charset=utf-8",
     "audio-worklet.js": "application/javascript; charset=utf-8",
 }
